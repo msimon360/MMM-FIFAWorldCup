@@ -2,36 +2,24 @@
 
 ## Cursor Cloud specific instructions
 
-### What this repo is
-`MMM-FIFAWorldCup` is a **[MagicMirror²](https://github.com/MagicMirrorOrg/MagicMirror) module**, not a standalone app. It has no `dev`/`start`/`test`/`lint` scripts of its own (see `package.json`). The two runtime pieces are:
-- `node_helper.js` — backend helper that runs in the MagicMirror node process and fetches the bracket from FIFA's public API (`https://api.fifa.com/api/v3/seasonbracket/season/285023`, no API key).
-- `MMM-FIFAWorldCup.js` + `MMM-FIFAWorldCup.css` — front-end that renders the mirrored bracket in the browser.
+This repository is a **MagicMirror² module** (`MMM-FIFAWorldCup`), not a standalone application. It has no build step, no test suite, and no lint config of its own. It runs *inside* a MagicMirror² host:
 
-The update script installs this module's deps (`npm install`). There is no lint/test suite; use `node --check MMM-FIFAWorldCup.js node_helper.js` for a quick syntax sanity check.
+- Front-end: `MMM-FIFAWorldCup.js` (runs in the browser, builds the bracket DOM) + `MMM-FIFAWorldCup.css`.
+- Back-end: `node_helper.js` (runs in the MagicMirror Node process, fetches the FIFA bracket API and returns parsed data over a socket notification).
+- Data source: FIFA's public bracket API (`https://api.fifa.com/api/v3/seasonbracket/season/285023?language=en`, no API key). The API is reachable from the Cloud VM and currently returns fully populated knockout data.
 
-### Running / testing it end-to-end (requires a MagicMirror² host)
-The module can only render inside a MagicMirror² host, which is **not** part of this repo and must be set up per session (kept out of the update script because it's a large, external dependency). Steps that worked:
+### Running / testing the module in a MagicMirror host
 
-1. **Node version:** MagicMirror ≥2.37 needs Node ≥22.21.1, but `/exec-daemon/node` (v22.14) sits ahead of nvm on `PATH` and shadows it. Use nvm and prepend its bin explicitly:
-   ```bash
-   export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"
-   nvm install 24 >/dev/null; export PATH="$HOME/.nvm/versions/node/v24.18.0/bin:$PATH"
-   ```
-   (The module itself works on the default Node too; only the host needs the newer version.)
-2. **Install host + link module:**
-   ```bash
-   git clone --depth 1 https://github.com/MagicMirrorOrg/MagicMirror.git ~/MagicMirror
-   cd ~/MagicMirror && npm install
-   ln -sfn /workspace ~/MagicMirror/modules/MMM-FIFAWorldCup
-   ```
-3. **Config:** create `~/MagicMirror/config/config.js` with `ipWhitelist: []` (allow all) and a `modules` entry for `MMM-FIFAWorldCup` at e.g. `position: "bottom_bar"`.
-4. **Run headless (serveronly, no Electron):**
-   ```bash
-   cd ~/MagicMirror && npm run server   # serves on http://localhost:8080
-   ```
-   Then open `http://localhost:8080` in a browser to view the bracket.
+A MagicMirror host is cloned at `/home/ubuntu/MagicMirror` (outside this repo, so it is not committed). This repo is symlinked into it at `/home/ubuntu/MagicMirror/modules/MMM-FIFAWorldCup`, and `config/config.js` there already loads this module.
 
-### Non-obvious gotchas
-- **The FIFA fetch only fires when a browser client connects.** `npm run server` alone will not log any fetch; the front-end module triggers `WC_GET_BRACKET` on page load. Look for `[MMM-FIFAWorldCup] HTTP 200` / `Parsed 6 rounds` in the server log after loading the page.
-- **`api.fifa.com` is reachable from the cloud VM** and returns the full real bracket (6 knockout stages). The README mentions a placeholder fallback, but the current `node_helper.js` sends `WC_BRACKET_ERROR` on failure (no placeholder) — so if the module is stuck on "Loading bracket…", check network access to `api.fifa.com`.
-- **Editing module files requires restarting the MagicMirror process** (there is no hot reload for module code); a browser refresh alone won't pick up backend changes.
+Non-obvious gotchas:
+
+- **Node version:** MagicMirror 2.37 requires Node `>=22.21.1`. The default `node` on the VM (`/exec-daemon/node`) is v22.14 and takes precedence over `nvm use`. Use the nvm build explicitly by prepending it to PATH:
+  `export PATH="/home/ubuntu/.nvm/versions/node/v22.22.2/bin:$PATH"`. This module's own code only needs Node 18+; the version bump is purely for the host.
+- **Start the host (serveronly, no Electron/GUI needed):** from `/home/ubuntu/MagicMirror` run `npm run server`. It listens on `http://localhost:8080`. `config/config.js` sets `address: "0.0.0.0"` and `ipWhitelist: []` so a browser can reach it.
+- **The FIFA fetch is triggered by the front-end, not on server start.** `node_helper.js` only fetches after a browser loads the page and the module sends `WC_GET_BRACKET`. Watch `[MMM-FIFAWorldCup]` lines in the server log to confirm `HTTP 200` / `Parsed N rounds`.
+- If the host is missing (fresh VM without the snapshot), recreate it: `git clone --depth 1 https://github.com/MagicMirrorOrg/MagicMirror.git ~/MagicMirror`, symlink this repo into `~/MagicMirror/modules/MMM-FIFAWorldCup`, add a `config/config.js` that lists the module, then `npm run install-mm` and `npm run server` (using the Node 22.22.2 PATH above).
+
+### Module dependencies
+
+Run `npm install` in the repo root to install `cheerio` and `node-fetch` (used as a fallback fetch for Node <18; Node 18+ uses global `fetch`).
